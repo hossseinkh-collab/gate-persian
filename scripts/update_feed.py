@@ -15,25 +15,37 @@ def main():
     with urllib.request.urlopen(req, timeout=30) as response:
         raw = response.read().decode("utf-8-sig", errors="replace")
     lines = [line for line in raw.splitlines() if line.strip()]
-    start = next((i for i, line in enumerate(lines) if line.startswith("#HostName,") or line.startswith("HostName,")), None)
+    start = next((i for i, line in enumerate(lines)
+                  if line.lstrip("#").startswith("HostName,")), None)
     if start is None:
         raise RuntimeError("VPNGate CSV header not found; refusing to overwrite the last good feed")
-    rows = list(csv.DictReader(io.StringIO("\n".join(lines[start:]))))
+    # VPNGate prefixes its CSV header with '#'; DictReader treats that as part of the first column name.
+    lines[start] = lines[start].lstrip("#")
+    reader = csv.DictReader(io.StringIO("\n".join(lines[start:])))
     servers = []
-    for row in rows:
+    for row in reader:
         host = (row.get("HostName") or "").strip()
         ip = (row.get("IP") or "").strip()
         if not host or not ip:
             continue
+        def number(*keys):
+            for key in keys:
+                value = (row.get(key) or "").strip()
+                if value:
+                    try:
+                        return int(value)
+                    except ValueError:
+                        pass
+            return 0
         servers.append({
             "host_name": host,
             "ip": ip,
             "country_long": (row.get("CountryLong") or "").strip(),
             "country_short": (row.get("CountryShort") or "").strip(),
-            "sessions": int(row.get("NumVpnSessions") or 0),
-            "ping_ms": int(row.get("Ping") or 0),
-            "speed_bps": int(row.get("Speed") or 0),
-            "score": int(row.get(" score") or row.get("Score") or 0),
+            "sessions": number("NumVpnSessions"),
+            "ping_ms": number("Ping"),
+            "speed_bps": number("Speed"),
+            "score": number(" score", "Score"),
             "openvpn_config": (row.get("OpenVPN_ConfigData_Base64") or "").strip(),
         })
     if not servers:
